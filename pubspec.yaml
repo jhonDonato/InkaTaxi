@@ -44,6 +44,8 @@ dependencies:
   intl: ^0.18.0
   provider: ^6.1.1
   url_launcher: ^6.1.11
+  share_plus: ^7.2.1
+  flutter_contacts: ^1.1.7
 
   # Mapas y geolocalización
   google_maps_flutter: ^2.6.1

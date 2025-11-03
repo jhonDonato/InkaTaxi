@@ -13,6 +13,8 @@ import 'package:app_inka_taxi/pages/services/ride_state_service.dart';
 import 'package:app_inka_taxi/pages/ride/driver_list_screen.dart';
 import 'package:app_inka_taxi/pages/ride/driver_matching_screen.dart';
 import 'package:app_inka_taxi/pages/ride/review_screen.dart';
+import 'package:app_inka_taxi/pages/services/services_emergency.dart';
+
 class RideRequestSheet extends StatefulWidget {
   final ScrollController scrollController;
   final Function(double)? onSizeChanged;
@@ -52,6 +54,12 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
 
   // Lista de conductores disponibles
   List<Driver> _availableDrivers = [];
+
+  // Variables para el cronómetro
+  Timer? _rideTimer;
+  int _elapsedSeconds = 0;
+  int _estimatedRideTime = 0; // Tiempo estimado en segundos
+  bool _showReviewButton = false;
 
   // Servicios disponibles - DISEÑO OPTIMIZADO
   final List<Map<String, dynamic>> _services = [
@@ -97,6 +105,10 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
     _calculatedPrices = List.generate(_services.length, (index) => _services[index]['minPrice']);
     _selectedOrigin = widget.selectedOrigin;
     _selectedDestination = widget.selectedDestination;
+
+    // Recuperar precios calculados del estado si existen
+    _recoverCalculatedPrices();
+
     if (_selectedOrigin != null && _selectedDestination != null) {
       _updateAllPrices();
     }
@@ -105,18 +117,48 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
     _initializeActiveRide();
   }
 
+  void _recoverCalculatedPrices() {
+    final rideState = Provider.of<RideStateService>(context, listen: false);
+    if (rideState.calculatedPrices.isNotEmpty) {
+      setState(() {
+        _calculatedPrices = List.from(rideState.calculatedPrices);
+        if (_calculatedPrices.isNotEmpty) {
+          _suggestedPrice = _calculatedPrices[_selectedService];
+        }
+      });
+    }
+  }
+
   void _initializeActiveRide() {
     final rideState = Provider.of<RideStateService>(context, listen: false);
 
-    if (rideState.isRideActive &&
-        rideState.currentRide?.status == RideStatus.accepted &&
-        rideState.arrivalCountdown > 0) {
-      print('🔄 Countdown activo detectado: ${rideState.arrivalCountdown} segundos');
+    if (rideState.isRideActive) {
+      // Recuperar el tiempo transcurrido del viaje desde el estado
+      if (rideState.currentRide?.rideStartedAt != null) {
+        final now = DateTime.now();
+        final startedAt = rideState.currentRide!.rideStartedAt!;
+        _elapsedSeconds = now.difference(startedAt).inSeconds;
+
+        // Calcular tiempo estimado basado en la distancia
+        final routeInfo = _getRouteInfo();
+        _estimatedRideTime = _calculateEstimatedTime(routeInfo);
+
+        // Verificar si ya se completó el tiempo estimado
+        if (_elapsedSeconds >= _estimatedRideTime) {
+          _showReviewButton = true;
+        }
+
+        // Si el viaje está en progreso, iniciar el cronómetro
+        if (rideState.currentRide?.status == RideStatus.in_progress) {
+          _startRideTimer();
+        }
+      }
     }
   }
 
   @override
   void dispose() {
+    _rideTimer?.cancel();
     super.dispose();
   }
 
@@ -141,6 +183,107 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
         _selectedOrigin != null && _selectedDestination != null) {
       _updateAllPrices();
     }
+  }
+
+  // ========== MÉTODOS PARA EL CRONÓMETRO ==========
+
+  // Método para calcular el tiempo estimado en segundos
+  int _calculateEstimatedTime(Map<String, dynamic> routeInfo) {
+    try {
+      // Extraer minutos del texto del tiempo (ej: "15 min" -> 15)
+      String timeText = routeInfo['time'] ?? '0 min';
+      RegExp regex = RegExp(r'(\d+)');
+      Match? match = regex.firstMatch(timeText);
+      if (match != null) {
+        int minutes = int.parse(match.group(1)!);
+        return minutes * 60; // Convertir a segundos
+      }
+    } catch (e) {
+      print('Error calculando tiempo estimado: $e');
+    }
+
+    // Valor por defecto: 10 minutos
+    return 10 * 60;
+  }
+
+  // Método para iniciar el cronómetro
+  void _startRideTimer() {
+    _rideTimer?.cancel();
+    _rideTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (mounted) {
+        setState(() {
+          _elapsedSeconds++;
+
+          // Verificar si el tiempo estimado se ha cumplido
+          if (_estimatedRideTime > 0 && _elapsedSeconds >= _estimatedRideTime && !_showReviewButton) {
+            _showReviewButton = true;
+            _simulateDriverCompletedRide();
+          }
+        });
+      }
+    });
+  }
+
+  // Método para detener el cronómetro
+  void _stopRideTimer() {
+    _rideTimer?.cancel();
+    _rideTimer = null;
+  }
+
+  // Método para formatear el tiempo del cronómetro
+  String _formatRideTime(int seconds) {
+    int hours = seconds ~/ 3600;
+    int minutes = (seconds % 3600) ~/ 60;
+    int remainingSeconds = seconds % 60;
+
+    if (hours > 0) {
+      return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${remainingSeconds.toString().padLeft(2, '0')}';
+    } else {
+      return '${minutes.toString().padLeft(2, '0')}:${remainingSeconds.toString().padLeft(2, '0')}';
+    }
+  }
+
+  // Simulación de que el conductor finaliza la ruta
+  void _simulateDriverCompletedRide() {
+    final rideState = Provider.of<RideStateService>(context, listen: false);
+
+    if (rideState.currentRide?.status == RideStatus.in_progress) {
+      print('🚗 Conductor ha finalizado la ruta automáticamente');
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('¡Hemos llegado a destino! El conductor ha finalizado el viaje.'),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  // Widget para mostrar información de tiempo
+  Widget _buildTimeInfoItem(String title, String time, IconData icon, Color color) {
+    return Column(
+      children: [
+        Icon(icon, color: color, size: 16),
+        const SizedBox(height: 4),
+        Text(
+          title,
+          style: GoogleFonts.poppins(
+            color: Colors.white70,
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        Text(
+          time,
+          style: GoogleFonts.poppins(
+            color: color,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
   }
 
   // ========== MÉTODOS PARA CÁLCULO DE PRECIOS ==========
@@ -169,6 +312,10 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
         _calculatedPrices[i] = _calculatePriceForService(i);
       }
       _suggestedPrice = _calculatedPrices[_selectedService];
+
+      // Guardar precios calculados en el estado
+      final rideState = Provider.of<RideStateService>(context, listen: false);
+      rideState.setCalculatedPrices(_calculatedPrices);
     });
   }
 
@@ -424,6 +571,13 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
   void _startRide() {
     final rideState = Provider.of<RideStateService>(context, listen: false);
 
+    // Calcular tiempo estimado basado en la distancia
+    final routeInfo = _getRouteInfo();
+    _estimatedRideTime = _calculateEstimatedTime(routeInfo);
+
+    // Iniciar el cronómetro
+    _startRideTimer();
+
     final updatedRide = rideState.currentRide!.copyWith(
       status: RideStatus.in_progress,
       rideStartedAt: DateTime.now(),
@@ -443,6 +597,9 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
   void _completeRide() {
     final rideState = Provider.of<RideStateService>(context, listen: false);
 
+    // Detener el cronómetro
+    _stopRideTimer();
+
     final updatedRide = rideState.currentRide!.copyWith(
       status: RideStatus.completed,
       completedAt: DateTime.now(),
@@ -453,6 +610,12 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
 
     // ✅ GUARDAR EN FIREBASE
     _saveRideToFirebase(updatedRide);
+
+    _showReviewAndPaymentScreen();
+  }
+
+  void _showReviewAndPaymentScreen() {
+    final rideState = Provider.of<RideStateService>(context, listen: false);
 
     Navigator.push(
       context,
@@ -473,10 +636,126 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
 
               rideState.setCurrentRide(updatedRide);
             }
+
+            // Después de la reseña, mostrar pantalla de pago
+            _showPaymentScreen();
           },
         ),
       ),
     );
+  }
+
+  void _showPaymentScreen() {
+    final rideState = Provider.of<RideStateService>(context, listen: false);
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF2A2A2A),
+        title: Text(
+          'Pago del Viaje',
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E1E1E),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    'Total a pagar',
+                    style: GoogleFonts.poppins(
+                      color: Colors.white70,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'S/ ${rideState.currentRide!.price.toStringAsFixed(1)}',
+                    style: GoogleFonts.poppins(
+                      color: const Color(0xFFD4AF37),
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildPaymentOption('Efectivo', Icons.money, true),
+            _buildPaymentOption('Tarjeta de Crédito', Icons.credit_card, false),
+            _buildPaymentOption('Yape / Plin', Icons.phone_android, false),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _processPayment();
+            },
+            child: Text(
+              'PAGAR',
+              style: GoogleFonts.poppins(
+                color: const Color(0xFFD4AF37),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentOption(String title, IconData icon, bool isSelected) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isSelected ? const Color(0xFFD4AF37).withOpacity(0.1) : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isSelected ? const Color(0xFFD4AF37) : Colors.grey.withOpacity(0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: isSelected ? const Color(0xFFD4AF37) : Colors.white70, size: 20),
+          const SizedBox(width: 12),
+          Text(
+            title,
+            style: GoogleFonts.poppins(
+              color: Colors.white,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const Spacer(),
+          if (isSelected)
+            Icon(Icons.check_circle, color: const Color(0xFFD4AF37), size: 16),
+        ],
+      ),
+    );
+  }
+
+  void _processPayment() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Pago de S/ ${Provider.of<RideStateService>(context, listen: false).currentRide!.price.toStringAsFixed(1)} procesado exitosamente'),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+
+    Navigator.pop(context); // Cerrar diálogo de pago
   }
 
   // ✅ MÉTODO PARA GUARDAR EN FIREBASE
@@ -583,6 +862,7 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
     final rideState = Provider.of<RideStateService>(context, listen: false);
 
     rideState.cancelCountdown();
+    _stopRideTimer(); // Detener cronómetro de viaje
 
     final updatedRide = rideState.currentRide!.copyWith(
       status: RideStatus.cancelled,
@@ -685,6 +965,7 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
       _destinationAddress = '¿A dónde vas?';
       _calculatedPrices = List.generate(_services.length, (index) => _services[index]['minPrice']);
       _availableDrivers.clear();
+      _showReviewButton = false;
     });
 
     if (!rideState.isRideActive) {
@@ -817,6 +1098,55 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
                           fontSize: 14,
                         ),
                       ),
+                    // Mostrar cronómetro durante el viaje
+                    if (status == RideStatus.in_progress)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 8),
+                          Text(
+                            'Tiempo de viaje: ${_formatRideTime(_elapsedSeconds)}',
+                            style: GoogleFonts.poppins(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          Text(
+                            'Tiempo estimado: ${_formatRideTime(_estimatedRideTime)}',
+                            style: GoogleFonts.poppins(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                          if (_showReviewButton)
+                            Container(
+                              margin: const EdgeInsets.only(top: 8),
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.green.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.green),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.check_circle, color: Colors.green, size: 16),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '¡Hemos llegado a destino! El conductor ha finalizado el viaje.',
+                                      style: GoogleFonts.poppins(
+                                        color: Colors.green,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -840,6 +1170,41 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
           const SizedBox(height: 16),
 
           _buildRideProgress(),
+
+          // Mostrar información adicional del cronómetro durante el viaje
+          if (status == RideStatus.in_progress)
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.blue.withOpacity(0.3)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildTimeInfoItem(
+                    'Tiempo Real',
+                    _formatRideTime(_elapsedSeconds),
+                    Icons.timer,
+                    Colors.green,
+                  ),
+                  _buildTimeInfoItem(
+                    'Tiempo Estimado',
+                    _formatRideTime(_estimatedRideTime),
+                    Icons.access_time,
+                    Color(0xFFD4AF37),
+                  ),
+                  _buildTimeInfoItem(
+                    'Restante',
+                    _formatRideTime(max(0, _estimatedRideTime - _elapsedSeconds)),
+                    Icons.schedule,
+                    _estimatedRideTime - _elapsedSeconds <= 0 ? Colors.green : Colors.orange,
+                  ),
+                ],
+              ),
+            ),
 
           if (driver != null && status != RideStatus.pending)
             Column(
@@ -1090,23 +1455,136 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
         );
 
       case RideStatus.driver_arrived:
-        return Row(
+        return Column(
           children: [
-            Expanded(
-              child: ElevatedButton(
-                onPressed: _startRide,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+            // Tarjeta principal compacta
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.green.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.green.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: Colors.green.withOpacity(0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.directions_car, color: Colors.green, size: 20),
                   ),
-                  backgroundColor: Colors.green,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Conductor en ubicación',
+                          style: GoogleFonts.poppins(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          'Confirma que ya estás en el vehículo',
+                          style: GoogleFonts.poppins(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Botones compactos
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: _startRide,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        elevation: 0,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.check, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Confirmar',
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: OutlinedButton(
+                      onPressed: _showChatNotAvailable,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Color(0xFFD4AF37),
+                        side: BorderSide(color: Color(0xFFD4AF37), width: 1.5),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.chat, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Chat',
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Enlace de ayuda
+            Center(
+              child: TextButton(
+                onPressed: _showProblemOptions,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  foregroundColor: Colors.orange,
                 ),
                 child: Text(
-                  'INICIAR VIAJE',
+                  'Reportar problema',
                   style: GoogleFonts.poppins(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
+                    color: Colors.orange,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -1114,54 +1592,392 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
           ],
         );
 
+    // En el método _buildActionButtonsByStatus, dentro del case RideStatus.in_progress:
+    // En el método _buildActionButtonsByStatus, dentro del case RideStatus.in_progress:
       case RideStatus.in_progress:
-        return Row(
+        return Column(
           children: [
-            Expanded(
+            // Ocultar "SEGUIR RUTA" cuando se muestra el botón de reseña
+            if (!_showReviewButton)
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _showFullMap,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        side: const BorderSide(color: Color(0xFFD4AF37)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.map, color: Color(0xFFD4AF37), size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'SEGUIR RUTA',
+                            style: GoogleFonts.poppins(
+                              color: const Color(0xFFD4AF37),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // BOTÓN DE EMERGENCIA CORREGIDO
+                  Container(
+                    width: 50,
+                    height: 50,
+                    child: OutlinedButton(
+                      onPressed: _showEmergencyScreen, // CAMBIADO: Ahora llama a la función
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        side: const BorderSide(color: Colors.red),
+                        backgroundColor: Colors.red.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.emergency,
+                        color: Colors.red,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 12),
+
+            if (!_showReviewButton)
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _showExitConfirmation,
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        backgroundColor: const Color(0xFF4A90E2),
+                        elevation: 2,
+                        shadowColor: Colors.black.withOpacity(0.15),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.exit_to_app, color: Colors.white, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'SALIR ANTES',
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _completeRide,
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        backgroundColor: const Color(0xFFD4AF37),
+                        elevation: 2,
+                        shadowColor: Colors.black.withOpacity(0.15),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.star, color: Colors.white, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'COLOCAR RESEÑA',
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+  void _showEmergencyScreen() {
+    final rideState = Provider.of<RideStateService>(context, listen: false);
+    final currentRide = rideState.currentRide;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => EmergencyScreen(
+          currentLocation: _selectedOrigin,
+          destination: currentRide?.destination,
+          driverName: currentRide?.driver?.name,
+          carModel: currentRide?.driver?.carModel,
+          licensePlate: currentRide?.driver?.licensePlate,
+          ridePrice: currentRide?.price.toStringAsFixed(1),
+        ),
+      ),
+    );
+  }
+  void _showChatNotAvailable() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('La función de chat estará disponible próximamente'),
+        backgroundColor: Colors.orange,
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _showProblemOptions() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF2A2A2A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(16),
+          topRight: Radius.circular(16),
+        ),
+      ),
+      builder: (context) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.withOpacity(0.3),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Icon(Icons.report_problem, color: Colors.orange, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Reportar Problema',
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            _buildProblemOptionWithIcon('Vehículo no coincide', Icons.directions_car),
+            _buildProblemOptionWithIcon('Conductor incorrecto', Icons.person),
+            _buildProblemOptionWithIcon('Demora excesiva', Icons.access_time),
+            _buildProblemOptionWithIcon('Otro problema', Icons.more_horiz),
+
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
               child: OutlinedButton(
-                onPressed: _showFullMap,
+                onPressed: () => Navigator.pop(context),
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  side: BorderSide(color: Colors.grey.withOpacity(0.5)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  side: const BorderSide(color: Color(0xFFD4AF37)),
                 ),
                 child: Text(
-                  'VER RUTA',
+                  'Cancelar',
                   style: GoogleFonts.poppins(
-                    color: const Color(0xFFD4AF37),
-                    fontWeight: FontWeight.w600,
+                    color: Colors.white70,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProblemOptionWithIcon(String title, IconData icon) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      child: TextButton(
+        onPressed: () {
+          Navigator.pop(context);
+          // Aquí iría la lógica para cada tipo de problema
+        },
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          backgroundColor: Colors.grey.withOpacity(0.05),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: _getIconColor(icon).withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: _getIconColor(icon),
+                size: 16,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: ElevatedButton(
-                onPressed: _completeRide,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  backgroundColor: Colors.green,
-                ),
-                child: Text(
-                  'FINALIZAR',
-                  style: GoogleFonts.poppins(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
+              child: Text(
+                title,
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
+            Icon(Icons.arrow_forward_ios, color: Colors.grey, size: 14),
           ],
-        );
+        ),
+      ),
+    );
+  }
 
+  Color _getIconColor(IconData icon) {
+    switch (icon) {
+      case Icons.directions_car:
+        return Colors.blue;
+      case Icons.person:
+        return Colors.purple;
+      case Icons.access_time:
+        return Colors.orange;
+      case Icons.more_horiz:
+        return Colors.grey;
       default:
-        return const SizedBox.shrink();
+        return Colors.white;
     }
+  }
+
+  // Método para mostrar confirmación de salir antes
+  void _showExitConfirmation() {
+    final rideState = Provider.of<RideStateService>(context, listen: false);
+    final price = rideState.currentRide?.price ?? 0.0;
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF2A2A2A),
+        title: Text(
+          'Salir del viaje',
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '¿Estás seguro de que quieres salir antes de llegar a destino?',
+              style: GoogleFonts.poppins(
+                color: Colors.white70,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E1E1E),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFD4AF37).withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info, color: Color(0xFFD4AF37), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Si terminas el viaje antes de llegar a destino, se cobrará el mismo precio acordado al inicio: S/ ${price.toStringAsFixed(1)}',
+                      style: GoogleFonts.poppins(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'CANCELAR',
+              style: GoogleFonts.poppins(
+                color: Colors.white70,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _completeRide(); // Usar el mismo método de completar viaje
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4A90E2),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              elevation: 2,
+              shadowColor: Colors.black.withOpacity(0.15),
+            ),
+            child: Text(
+              'SALIR',
+              style: GoogleFonts.poppins(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -2207,4 +3023,5 @@ class _RideRequestSheetState extends State<RideRequestSheet> {
       ),
     );
   }
+
 }

@@ -1,32 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/services_screen.dart';
-import '../activity/activity_screen.dart';
-import '../account/account_screen.dart';
+import '../activity/activity_screen_driver.dart';
+import 'package:app_inka_taxi/pages/account/account_screen_driver.dart';
 import '../../widgets/custom_bottom_nav.dart';
 import 'driver_map_widget.dart';
 import 'driver_ride_sheet.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:flutter/material.dart';
 
-class AccountScreen extends StatelessWidget {
-  final String role; // 🔹 Se agrega esta línea
-
-  const AccountScreen({super.key, required this.role}); // 🔹 Se agrega aquí también
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Center(
-        child: Text(
-          'Pantalla de cuenta: $role',
-          style: const TextStyle(color: Colors.white, fontSize: 20),
-        ),
-      ),
-    );
-  }
-}
 class HomeDriveScreen extends StatefulWidget {
   final String role;
   const HomeDriveScreen({super.key, required this.role});
@@ -61,10 +41,11 @@ class _HomeDriveScreenState extends State<HomeDriveScreen> {
         onToggleOnline: _toggleOnlineStatus,
         onRideAccepted: _acceptRide,
         onRideCompleted: _completeRide,
+        onRideStatusChanged: _updateRideStatus,
       ),
       const ServicesScreen(),
-      const ActivityScreen(),
-      AccountScreen(role: widget.role),
+      const DriverActivityScreen(),
+      const DriverAccountScreen(),
     ];
   }
 
@@ -95,6 +76,14 @@ class _HomeDriveScreenState extends State<HomeDriveScreen> {
     });
   }
 
+  void _updateRideStatus(String status) {
+    if (_currentRide != null) {
+      setState(() {
+        _currentRide?['status'] = status;
+      });
+    }
+  }
+
   @override
   void dispose() {
     _sheetController.dispose();
@@ -123,6 +112,7 @@ class _HomeDriveScreenState extends State<HomeDriveScreen> {
                   onToggleOnline: _toggleOnlineStatus,
                   onRideAccepted: _acceptRide,
                   onRideCompleted: _completeRide,
+                  onRideStatusChanged: _updateRideStatus,
                 );
               },
             ),
@@ -149,6 +139,7 @@ class DriverMapScreen extends StatefulWidget {
   final VoidCallback onToggleOnline;
   final Function(Map<String, dynamic>) onRideAccepted;
   final VoidCallback onRideCompleted;
+  final Function(String) onRideStatusChanged;
 
   const DriverMapScreen({
     super.key,
@@ -158,6 +149,7 @@ class DriverMapScreen extends StatefulWidget {
     required this.onToggleOnline,
     required this.onRideAccepted,
     required this.onRideCompleted,
+    required this.onRideStatusChanged,
   });
 
   @override
@@ -196,6 +188,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
             onToggleOnline: widget.onToggleOnline,
             onRideAccepted: widget.onRideAccepted,
             onRideCompleted: widget.onRideCompleted,
+            onRideStatusChanged: widget.onRideStatusChanged,
             key: ValueKey('driver_full_map_${widget.isOnline}_${widget.hasActiveRide}'),
           ),
         ),
@@ -215,6 +208,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
           onToggleOnline: widget.onToggleOnline,
           onRideAccepted: widget.onRideAccepted,
           onRideCompleted: widget.onRideCompleted,
+          onRideStatusChanged: widget.onRideStatusChanged,
           key: ValueKey('driver_main_map_${widget.isOnline}_${widget.hasActiveRide}'),
           onLoadingStateChanged: (isLoading) {
             if (mounted) {

@@ -1,3 +1,4 @@
+// services_screen.dart
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../widgets/service_card.dart';
@@ -36,7 +37,7 @@ class ServicesScreen extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    'Servicios',
+                    'Servicios Disponibles',
                     style: GoogleFonts.poppins(
                       color: Colors.white,
                       fontWeight: FontWeight.w600,
@@ -75,7 +76,7 @@ class ServicesScreen extends StatelessWidget {
                         Text(
                           'Elige tu servicio',
                           style: GoogleFonts.poppins(
-                            fontSize: 32,
+                            fontSize: 28,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                             height: 1.1,
@@ -85,68 +86,64 @@ class ServicesScreen extends StatelessWidget {
                         Text(
                           'Selecciona la opción que mejor se adapte a tu viaje',
                           style: GoogleFonts.poppins(
-                            fontSize: 16,
+                            fontSize: 14,
                             color: Colors.white70,
                             fontWeight: FontWeight.w400,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
 
-                    // Grid de servicios
+                    // Lista de servicios
                     Expanded(
-                      child: GridView(
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
-                          childAspectRatio: 0.9,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            ServiceCard(
+                              icon: Icons.directions_car_rounded,
+                              title: 'InKaTaxi',
+                              description: 'Viaje estándar seguro y confiable',
+                              price: 'S/ 25',
+                              color: const Color(0xFFD4AF37),
+                            ),
+                            ServiceCard(
+                              icon: Icons.airline_seat_recline_extra_rounded,
+                              title: 'InKaTaxi Plus',
+                              description: 'Experiencia premium con mayor comodidad',
+                              price: 'S/ 40',
+                              color: const Color(0xFF6C63FF),
+                            ),
+                            ServiceCard(
+                              icon: Icons.group_rounded,
+                              title: 'InKaTaxi Group',
+                              description: 'Ideal para grupos de 4 personas',
+                              price: 'S/ 60',
+                              color: const Color(0xFF00B4D8),
+                            ),
+                            ServiceCard(
+                              icon: Icons.luggage_rounded,
+                              title: 'InKaTaxi Cargo',
+                              description: 'Especializado para paquetes y encomiendas',
+                              price: 'S/ 35',
+                              color: const Color(0xFF4CAF50),
+                            ),
+                            ServiceCard(
+                              icon: Icons.two_wheeler_rounded,
+                              title: 'InKaMoto',
+                              description: 'Rápido, económico y ágil en el tráfico',
+                              price: 'S/ 18',
+                              color: const Color(0xFFFF6B35),
+                            ),
+                            ServiceCard(
+                              icon: Icons.airport_shuttle_rounded,
+                              title: 'InKaVan',
+                              description: 'Capacidad para 6 personas con equipaje',
+                              price: 'S/ 75',
+                              color: const Color(0xFF9C27B0),
+                            ),
+                          ],
                         ),
-                        children: [
-                          ServiceCard(
-                            icon: Icons.directions_car_rounded,
-                            title: 'InKaTaxi',
-                            description: 'Viaje estándar seguro',
-                            price: 'S/ 25',
-                            color: const Color(0xFFD4AF37),
-                          ),
-                          ServiceCard(
-                            icon: Icons.airline_seat_recline_extra_rounded,
-                            title: 'InKaTaxi Plus',
-                            description: 'Experiencia premium',
-                            price: 'S/ 40',
-                            color: const Color(0xFF6C63FF),
-                          ),
-                          ServiceCard(
-                            icon: Icons.group_rounded,
-                            title: 'InKaTaxi Group',
-                            description: 'Para 4 personas',
-                            price: 'S/ 60',
-                            color: const Color(0xFF00B4D8),
-                          ),
-                          ServiceCard(
-                            icon: Icons.luggage_rounded,
-                            title: 'InKaTaxi Cargo',
-                            description: 'Para paquetes',
-                            price: 'S/ 35',
-                            color: const Color(0xFF4CAF50),
-                          ),
-                          ServiceCard(
-                            icon: Icons.two_wheeler_rounded,
-                            title: 'InKaMoto',
-                            description: 'Rápido y económico',
-                            price: 'S/ 18',
-                            color: const Color(0xFFFF6B35),
-                          ),
-                          ServiceCard(
-                            icon: Icons.airport_shuttle_rounded,
-                            title: 'InKaVan',
-                            description: 'Para 6 personas',
-                            price: 'S/ 75',
-                            color: const Color(0xFF9C27B0),
-                          ),
-                        ],
                       ),
                     ),
                   ],

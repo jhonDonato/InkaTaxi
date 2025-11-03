@@ -61,8 +61,8 @@ class CustomBottomNav extends StatelessWidget {
               index: 0,
             ),
             _buildBottomNavItem(
-              icon: Icons.directions_car_outlined,
-              activeIcon: Icons.directions_car_rounded,
+              icon: Icons.local_taxi_outlined,
+              activeIcon: Icons.local_taxi_rounded,
               label: 'Servicios',
               index: 1,
             ),
